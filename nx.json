@@ -5,6 +5,16 @@
     "sharedGlobals": ["{workspaceRoot}/tsconfig.base.json"],
     "production": ["default", "!{projectRoot}/**/*.test.{ts,tsx}", "!{projectRoot}/test/**/*"]
   },
+  "plugins": [
+    {
+      "plugin": "./scripts/nx-split-tests.ts",
+      "options": {
+        "ciTargetName": "test-ci",
+        "split": ["apps/server"],
+        "exclude": ["integration/transferBudgetV2.integration.test.ts"]
+      }
+    }
+  ],
   "targetDefaults": {
     "build": {
       "cache": true,

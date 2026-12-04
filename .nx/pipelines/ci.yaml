@@ -1,58 +1,123 @@
 # yaml-language-server: $schema=https://cloud.nx.app/nx-cloud/static/schemas/workflow.schema.json
-triggers:
+# Replaces the Linux jobs of .github/workflows/ci.yml. Nx Cloud picks what runs (affected),
+# where (dynamic task packing), and reuses results (Ultracache), so there are no shards or
+# change-detection gates here. GitHub keeps only what Nx Cloud CI can't run: macOS and artifacts.
+name: CI
+
+on:
   pull-requests:
     event: PR
-    branches: ["main"]
-  pushes:
+    branches: [main]
+  main-pushes:
     event: PUSH
-    branches: ["main"]
+    branches: [main]
 
-workflows:
-  main:
-    # Add more setup here (like Rust or Java) so workers get it too.
-    # Copied from the linux-large-js launch template.
-    # https://nx.dev/docs/kb/launch-templates
-    resource-class: "docker_linux_amd64/large"
-    image: "ubuntu24.04-node24.22-v2"
+launch-templates:
+  t3-linux:
+    resource-class: docker_linux_amd64/large
+    image: ubuntu24.04-node24.22-v2
     init-steps:
       - name: Checkout
-        uses: "nrwl/nx-cloud-workflows/v6.1/workflow-steps/checkout/main.yaml"
-      - name: Restore Node Modules Cache
-        uses: "nrwl/nx-cloud-workflows/v6.1/workflow-steps/cache/main.yaml"
+        uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/checkout/main.yaml
+      - name: Restore node_modules
+        uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/cache/main.yaml
         inputs:
-          key: "package-lock.json|yarn.lock|pnpm-lock.yaml|patches/**|.yarn/patches/**"
-          paths: "node_modules"
-          base-branch: "main"
-      - name: Restore Browser Binary Cache
-        uses: "nrwl/nx-cloud-workflows/v6.1/workflow-steps/cache/main.yaml"
+          key: pnpm-lock.yaml|patches/**
+          paths: node_modules
+          base-branch: main
+      - name: Restore Chromium
+        uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/cache/main.yaml
         inputs:
-          key: 'package-lock.json|yarn.lock|pnpm-lock.yaml|"browsers"'
-          paths: |
-            '../.cache/ms-playwright'
-          base-branch: "main"
-      # Matches engines.node in package.json; the image ships Node 24.
+          key: pnpm-lock.yaml|"browsers"
+          paths: ../.cache/ms-playwright
+          base-branch: main
+      # Matches engines.node in package.json; the images ship Node 24.
       - name: Install Node
-        uses: "nrwl/nx-cloud-workflows/v6.1/workflow-steps/install-node/main.yaml"
+        uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/install-node/main.yaml
         inputs:
           node_version: "26.13.1"
-      - name: Install Node Modules
-        uses: "nrwl/nx-cloud-workflows/v6.1/workflow-steps/install-node-modules/main.yaml"
-      # The desktop build and tests compile the Linux browser secret helper against libsecret.
-      - name: Install libsecret
+      - name: Install node_modules
+        uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/install-node-modules/main.yaml
+      # libsecret: the desktop build compiles the Linux browser secret helper. xvfb: desktop launch check.
+      - name: Install system packages
         script: |
           sudo apt-get update
-          sudo apt-get install -y libsecret-1-dev pkg-config
-      # Playwright lives in apps/web and apps/server, not the root, so install-browsers skips it.
+          sudo apt-get install -y libsecret-1-dev pkg-config xvfb
+      # The images' Chromium is a snap stub, and Playwright lives in apps/web and apps/server.
       - name: Install Chromium
         script: |
           node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
           node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
-    # Tasks run on main plus 3 workers like this machine.
-    # Workers start with every run, so large runs finish sooner and runs usually use more credits.
-    # Remove workers to run on one machine.
-    # https://nx.dev/docs/reference/nx-cloud/ci-config#jobsjobworkers
-    workers: 3
+
+worker-templates:
+  default:
+    small: 2
+    medium: 4
+    large: 8
+    stop-after: [test-ci]
+    # apps/server sets fileParallelism: false. Its split test files can run on different
+    # workers at once, never two on the same worker.
+    scheduling-constraints:
+      - projects: [t3]
+        targets: ["test-ci--*"]
+        cannot-run-with:
+          - projects: [t3]
+            targets: ["test-ci--*"]
+
+jobs:
+  main:
+    runs-on: t3-linux
+    workers: default
     steps:
-      - name: Run affected tasks
-        script: |
-          pnpm exec nx affected -t lint test build
+      - name: Typecheck, build and test affected projects
+        run: pnpm exec nx affected -t typecheck build test-ci
+
+      - name: Repository checks
+        run: |
+          files="$(git ls-files .github/pr-assets)"
+          if test -n "$files"; then
+            printf 'PR evidence must be uploaded to GitHub, not committed:\n%s\n' "$files" >&2
+            exit 1
+          fi
+          pnpm exec vp check
+          pnpm run knip:check
+          pnpm run i18n:check
+          pnpm exec vp run --filter @t3tools/source-control-github generate --check
+          pnpm exec vp run --filter t3 generate --check
+          pnpm exec vp run --filter @t3tools/issue-tracker-linear generate --check
+          python3 -B .github/scripts/stage-preview-bundle.test.py
+          node --test .github/scripts/check-nightly-release.test.cjs \
+            .github/scripts/vercel-deployment-output.test.cjs \
+            .github/scripts/mobile-preview-comment.test.cjs \
+            .github/scripts/mobile-ios-preview-record.test.cjs \
+            .github/scripts/test-delta.test.cjs .github/scripts/workflow-credentials.test.cjs
+          node scripts/release-smoke.ts
+
+      # Rebuilds t3 and desktop on this machine: their builds aren't cacheable, so workers
+      # can't hand their output back. The web build replays from the cache.
+      - name: Desktop, CLI and built web checks
+        run: |
+          if test -z "$(pnpm exec nx show projects --affected -p @t3tools/desktop,t3,@t3tools/web)"; then
+            exit 0
+          fi
+          pnpm exec nx run @t3tools/desktop:ensure:electron
+          pnpm run build:desktop
+          node apps/desktop/scripts/verify-preload-bundle.mjs
+          node apps/server/scripts/cli.ts build-exe
+          apps/server/dist-exe/t3 --version
+          xvfb-run -a node scripts/smoke-desktop-app.ts \
+            --executable "$(node -p "require('./apps/desktop/node_modules/electron')")" \
+            --app apps/desktop --artifacts-dir "$NX_CLOUD_RUNNER_TEMP/desktop-launch-check"
+          node apps/web/scripts/verify-built-boot.ts
+
+      - name: Rust crates
+        run: |
+          if git diff --quiet "$NX_BASE" "$NX_HEAD" -- native; then
+            exit 0
+          fi
+          curl --proto '=https' --tlsv1.3 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --component rustfmt
+          . "$HOME/.cargo/env"
+          for crate in resource-monitor kde-snap-shot hyprland-snap-shot; do
+            cargo fmt --manifest-path "native/$crate/Cargo.toml" -- --check
+            cargo test --locked --manifest-path "native/$crate/Cargo.toml"
+          done
