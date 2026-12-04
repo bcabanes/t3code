@@ -130,14 +130,15 @@ jobs:
               done
 
       # After Verify: this rebuilds t3 and desktop in the workspace the distributed run writes to.
-      # Their builds aren't cacheable, so workers can't hand the output back.
+      # Their builds aren't cacheable, so workers can't hand the output back. --no-dte keeps
+      # these Nx commands here: the workers stopped after test-ci.
       - name: Desktop, CLI and built web checks
         run: |
           if test -z "$(pnpm exec nx show projects --affected -p @t3tools/desktop,t3,@t3tools/web)"; then
             exit 0
           fi
-          pnpm exec nx run @t3tools/desktop:ensure:electron
-          pnpm run build:desktop
+          pnpm exec nx run @t3tools/desktop:ensure:electron --no-dte
+          pnpm exec nx run-many -t build --projects=@t3tools/desktop,t3 --no-dte
           node apps/desktop/scripts/verify-preload-bundle.mjs
           node apps/server/scripts/cli.ts build-exe
           apps/server/dist-exe/t3 --version
