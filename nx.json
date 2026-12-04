@@ -5,6 +5,17 @@
     "sharedGlobals": ["{workspaceRoot}/tsconfig.base.json"],
     "production": ["default", "!{projectRoot}/**/*.test.{ts,tsx}", "!{projectRoot}/test/**/*"]
   },
+  "plugins": [
+    {
+      "plugin": "./scripts/nx-split-tests.ts",
+      "options": {
+        "ciTargetName": "test-ci",
+        "split": ["apps/server"],
+        "splitByFolder": ["apps/web"],
+        "exclude": ["integration/transferBudgetV2.integration.test.ts"]
+      }
+    }
+  ],
   "targetDefaults": {
     "build": {
       "cache": true,
@@ -18,5 +29,7 @@
     "test": {
       "cache": true
     }
-  }
+  },
+  "nxCloudId": "6b12f515e9b85999d71357d6",
+  "nxCloudUrl": "https://staging.nx.app"
 }

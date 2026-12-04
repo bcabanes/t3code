@@ -1343,6 +1343,30 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
     }),
   );
 
+  it.effect("reports the process exit when a write fails because the process already exited", () =>
+    Effect.gen(function* () {
+      const exited = new AcpError.AcpProcessExitedError({ signal: "SIGABRT" });
+      const termination = yield* Deferred.make<AcpError.AcpError>();
+      const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
+        stdio: Stdio.make({
+          args: Effect.succeed([]),
+          stdin: Stream.never,
+          stdout: () => Sink.forEach(() => Effect.die("write EPIPE")),
+          stderr: () => Sink.drain,
+        }),
+        terminationError: Effect.succeed(exited),
+        serverRequestMethods: new Set(),
+        onTermination: (error) => Deferred.succeed(termination, error).pipe(Effect.asVoid),
+      });
+
+      const error = yield* transport
+        .request("x/test", { hello: "world" })
+        .pipe(Effect.flip, Effect.orDie);
+      assert.strictEqual(yield* Deferred.await(termination), exited);
+      assert.strictEqual(error, exited);
+    }),
+  );
+
   it.effect("answers a pending request from a final response without a trailing newline", () =>
     Effect.gen(function* () {
       const { stdio, input, output } = yield* makeInMemoryStdio();
