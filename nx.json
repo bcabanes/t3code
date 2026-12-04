@@ -11,6 +11,7 @@
       "options": {
         "ciTargetName": "test-ci",
         "split": ["apps/server"],
+        "splitByFolder": ["apps/web"],
         "exclude": ["integration/transferBudgetV2.integration.test.ts"]
       }
     }

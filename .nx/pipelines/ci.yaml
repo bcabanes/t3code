@@ -19,31 +19,40 @@ launch-templates:
     init-steps:
       - name: Checkout
         uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/checkout/main.yaml
-      - name: Restore node_modules
-        uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/cache/main.yaml
-        inputs:
-          key: pnpm-lock.yaml|patches/**
-          paths: node_modules
-          base-branch: main
-      - name: Restore Chromium
-        uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/cache/main.yaml
-        inputs:
-          key: pnpm-lock.yaml|"browsers"
-          paths: ../.cache/ms-playwright
-          base-branch: main
+      - group-name: Restore caches
+        steps:
+          - name: Restore node_modules
+            uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/cache/main.yaml
+            inputs:
+              key: pnpm-lock.yaml|patches/**
+              paths: node_modules
+              base-branch: main
+          - name: Restore Chromium
+            uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/cache/main.yaml
+            inputs:
+              key: pnpm-lock.yaml|"browsers"
+              paths: ../.cache/ms-playwright
+              base-branch: main
       # Matches engines.node in package.json; the images ship Node 24.
       - name: Install Node
         uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/install-node/main.yaml
         inputs:
           node_version: "26.13.1"
-      - name: Install node_modules
-        uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/install-node-modules/main.yaml
-      # libsecret: the desktop build compiles the Linux browser secret helper. xvfb: desktop launch check.
-      - name: Install system packages
-        script: |
-          sudo apt-get update
-          sudo apt-get install -y libsecret-1-dev pkg-config xvfb
-      # The images' Chromium is a snap stub, and Playwright lives in apps/web and apps/server.
+      - group-name: Install dependencies
+        parallel: true
+        steps:
+          - name: Install node_modules
+            uses: nrwl/nx-cloud-workflows/v6.1/workflow-steps/install-node-modules/main.yaml
+          # libsecret: the desktop build compiles the Linux browser secret helper. xvfb: desktop
+          # launch check. IPv6 loopback: server tests listen on ::1, which the container disables.
+          - name: Install system packages and enable IPv6 loopback
+            script: |
+              sudo apt-get update
+              sudo apt-get install -y libsecret-1-dev xvfb
+              sudo sysctl -w net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.lo.disable_ipv6=0 || true
+              ip -6 addr show dev lo | grep -q '::1' || sudo ip -6 addr add ::1/128 dev lo || true
+              ip -6 addr show dev lo
+      # After both installs: Playwright lives in node_modules, and --with-deps runs apt.
       - name: Install Chromium
         script: |
           node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
@@ -69,32 +78,55 @@ jobs:
     runs-on: t3-linux
     workers: default
     steps:
-      - name: Typecheck, build and test affected projects
-        run: pnpm exec nx affected -t typecheck build test-ci
+      - group-name: Verify
+        parallel: true
+        steps:
+          - name: Typecheck, build and test affected projects
+            run: pnpm exec nx affected -t typecheck build test-ci
 
-      - name: Repository checks
-        run: |
-          files="$(git ls-files .github/pr-assets)"
-          if test -n "$files"; then
-            printf 'PR evidence must be uploaded to GitHub, not committed:\n%s\n' "$files" >&2
-            exit 1
-          fi
-          pnpm exec vp check
-          pnpm run knip:check
-          pnpm run i18n:check
-          pnpm exec vp run --filter @t3tools/source-control-github generate --check
-          pnpm exec vp run --filter t3 generate --check
-          pnpm exec vp run --filter @t3tools/issue-tracker-linear generate --check
-          python3 -B .github/scripts/stage-preview-bundle.test.py
-          node --test .github/scripts/check-nightly-release.test.cjs \
-            .github/scripts/vercel-deployment-output.test.cjs \
-            .github/scripts/mobile-preview-comment.test.cjs \
-            .github/scripts/mobile-ios-preview-record.test.cjs \
-            .github/scripts/test-delta.test.cjs .github/scripts/workflow-credentials.test.cjs
-          node scripts/release-smoke.ts
+          - group-name: Repository checks
+            parallel: true
+            steps:
+              - name: Format and lint
+                run: pnpm exec vp check
+              - name: Unused code
+                run: pnpm run knip:check
+              - name: Translations
+                run: pnpm run i18n:check
+              - name: Generated code
+                run: |
+                  pnpm exec vp run --filter @t3tools/source-control-github generate --check
+                  pnpm exec vp run --filter t3 generate --check
+                  pnpm exec vp run --filter @t3tools/issue-tracker-linear generate --check
+              - name: Release workflow scripts
+                run: |
+                  files="$(git ls-files .github/pr-assets)"
+                  if test -n "$files"; then
+                    printf 'PR evidence must be uploaded to GitHub, not committed:\n%s\n' "$files" >&2
+                    exit 1
+                  fi
+                  python3 -B .github/scripts/stage-preview-bundle.test.py
+                  node --test .github/scripts/check-nightly-release.test.cjs \
+                    .github/scripts/vercel-deployment-output.test.cjs \
+                    .github/scripts/mobile-preview-comment.test.cjs \
+                    .github/scripts/mobile-ios-preview-record.test.cjs \
+                    .github/scripts/test-delta.test.cjs .github/scripts/workflow-credentials.test.cjs
+                  node scripts/release-smoke.ts
 
-      # Rebuilds t3 and desktop on this machine: their builds aren't cacheable, so workers
-      # can't hand their output back. The web build replays from the cache.
+          - name: Rust crates
+            run: |
+              if git diff --quiet "$NX_BASE" "$NX_HEAD" -- native; then
+                exit 0
+              fi
+              curl --proto '=https' --tlsv1.3 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --component rustfmt
+              . "$HOME/.cargo/env"
+              for crate in resource-monitor kde-snap-shot hyprland-snap-shot; do
+                cargo fmt --manifest-path "native/$crate/Cargo.toml" -- --check
+                cargo test --locked --manifest-path "native/$crate/Cargo.toml"
+              done
+
+      # After Verify: this rebuilds t3 and desktop in the workspace the distributed run writes to.
+      # Their builds aren't cacheable, so workers can't hand the output back.
       - name: Desktop, CLI and built web checks
         run: |
           if test -z "$(pnpm exec nx show projects --affected -p @t3tools/desktop,t3,@t3tools/web)"; then
@@ -109,15 +141,3 @@ jobs:
             --executable "$(node -p "require('./apps/desktop/node_modules/electron')")" \
             --app apps/desktop --artifacts-dir "$NX_CLOUD_RUNNER_TEMP/desktop-launch-check"
           node apps/web/scripts/verify-built-boot.ts
-
-      - name: Rust crates
-        run: |
-          if git diff --quiet "$NX_BASE" "$NX_HEAD" -- native; then
-            exit 0
-          fi
-          curl --proto '=https' --tlsv1.3 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --component rustfmt
-          . "$HOME/.cargo/env"
-          for crate in resource-monitor kde-snap-shot hyprland-snap-shot; do
-            cargo fmt --manifest-path "native/$crate/Cargo.toml" -- --check
-            cargo test --locked --manifest-path "native/$crate/Cargo.toml"
-          done
