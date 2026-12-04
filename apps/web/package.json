@@ -114,5 +114,20 @@
     "tailwindcss": "^4.0.0",
     "vite": "catalog:",
     "vite-plus": "catalog:"
+  },
+  "nx": {
+    "targets": {
+      "typecheck": {
+        "command": "effect-tsgo tsrs --noEmit",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "inputs": [
+          "default",
+          "^default",
+          "!{projectRoot}/**/*.tsbuildinfo"
+        ]
+      }
+    }
   }
 }

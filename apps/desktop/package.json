@@ -44,5 +44,36 @@
     "tailwindcss": "^4.0.0",
     "vite-plus": "catalog:"
   },
+  "nx": {
+    "targets": {
+      "build": {
+        "command": "node scripts/build-browser-secret.mjs && node scripts/build-apple-speech.mjs && node scripts/build-preview-annotation-css.mjs && vp pack",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^build",
+          {
+            "projects": [
+              "t3"
+            ],
+            "target": "build"
+          }
+        ],
+        "cache": false
+      },
+      "typecheck": {
+        "command": "effect-tsgo tsrs --noEmit",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "inputs": [
+          "default",
+          "^default",
+          "!{projectRoot}/**/*.tsbuildinfo"
+        ]
+      }
+    }
+  },
   "productName": "T3 Code (Beta)"
 }

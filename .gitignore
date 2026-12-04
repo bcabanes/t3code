@@ -51,3 +51,7 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+
+.nx/cache
+.nx/workspace-data
+.nx/migrate-runs

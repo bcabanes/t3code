@@ -20,5 +20,35 @@
     "@t3tools/docs": "workspace:*",
     "@vercel/config": "^0.3.0",
     "typescript": "~6.0.3"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "command": "node scripts/stage-install-scripts.mjs && astro build && node scripts/copy-docs.mjs",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^build",
+          {
+            "projects": [
+              "@t3tools/docs"
+            ],
+            "target": "build"
+          }
+        ]
+      },
+      "typecheck": {
+        "command": "astro check",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "inputs": [
+          "default",
+          "^default",
+          "!{projectRoot}/.astro/**"
+        ]
+      }
+    }
   }
 }

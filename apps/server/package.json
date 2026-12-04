@@ -103,5 +103,36 @@
   },
   "engines": {
     "node": "^22.16 || ^23.11 || >=24.10"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "command": "node scripts/cli.ts build",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^build",
+          {
+            "projects": [
+              "@t3tools/web"
+            ],
+            "target": "build"
+          }
+        ],
+        "cache": false
+      },
+      "typecheck": {
+        "command": "effect-tsgo tsrs --noEmit",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "inputs": [
+          "default",
+          "^default",
+          "!{projectRoot}/**/*.tsbuildinfo"
+        ]
+      }
+    }
   }
 }

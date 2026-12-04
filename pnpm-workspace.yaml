@@ -27,6 +27,7 @@ allowBuilds:
   sharp: true
   utf-8-validate: false
   workerd: false
+  nx: true
 
 catalog:
   "@alchemy.run/axiom": 2.0.0-beta.85
@@ -414,3 +415,14 @@ minimumReleaseAgeExclude:
   - gt-react-native@12.0.0-samsara.15
   - gt-react@12.0.0-samsara.15
   - gt@3.0.0-samsara.16
+  - "@nx/nx-darwin-arm64@24.1.1"
+  - "@nx/nx-darwin-x64@24.1.1"
+  - "@nx/nx-freebsd-x64@24.1.1"
+  - "@nx/nx-linux-arm-gnueabihf@24.1.1"
+  - "@nx/nx-linux-arm64-gnu@24.1.1"
+  - "@nx/nx-linux-arm64-musl@24.1.1"
+  - "@nx/nx-linux-x64-gnu@24.1.1"
+  - "@nx/nx-linux-x64-musl@24.1.1"
+  - "@nx/nx-win32-arm64-msvc@24.1.1"
+  - "@nx/nx-win32-x64-msvc@24.1.1"
+  - nx@24.1.1
