@@ -83,35 +83,31 @@ jobs:
         steps:
           - name: Typecheck, build and test affected projects
             run: pnpm exec nx affected -t typecheck build test-ci
-
-          - group-name: Repository checks
-            parallel: true
-            steps:
-              - name: Format and lint
-                run: pnpm exec vp check
-              - name: Unused code
-                run: pnpm run knip:check
-              - name: Translations
-                run: pnpm run i18n:check
-              - name: Generated code
-                run: |
-                  pnpm exec vp run --filter @t3tools/source-control-github generate --check
-                  pnpm exec vp run --filter t3 generate --check
-                  pnpm exec vp run --filter @t3tools/issue-tracker-linear generate --check
-              - name: Release workflow scripts
-                run: |
-                  files="$(git ls-files .github/pr-assets)"
-                  if test -n "$files"; then
-                    printf 'PR evidence must be uploaded to GitHub, not committed:\n%s\n' "$files" >&2
-                    exit 1
-                  fi
-                  python3 -B .github/scripts/stage-preview-bundle.test.py
-                  node --test .github/scripts/check-nightly-release.test.cjs \
-                    .github/scripts/vercel-deployment-output.test.cjs \
-                    .github/scripts/mobile-preview-comment.test.cjs \
-                    .github/scripts/mobile-ios-preview-record.test.cjs \
-                    .github/scripts/test-delta.test.cjs .github/scripts/workflow-credentials.test.cjs
-                  node scripts/release-smoke.ts
+          - name: Format and lint
+            run: pnpm exec vp check
+          - name: Unused code
+            run: pnpm run knip:check
+          - name: Translations
+            run: pnpm run i18n:check
+          - name: Generated code
+            run: |
+              pnpm exec vp run --filter @t3tools/source-control-github generate --check
+              pnpm exec vp run --filter t3 generate --check
+              pnpm exec vp run --filter @t3tools/issue-tracker-linear generate --check
+          - name: Release workflow scripts
+            run: |
+              files="$(git ls-files .github/pr-assets)"
+              if test -n "$files"; then
+                printf 'PR evidence must be uploaded to GitHub, not committed:\n%s\n' "$files" >&2
+                exit 1
+              fi
+              python3 -B .github/scripts/stage-preview-bundle.test.py
+              node --test .github/scripts/check-nightly-release.test.cjs \
+                .github/scripts/vercel-deployment-output.test.cjs \
+                .github/scripts/mobile-preview-comment.test.cjs \
+                .github/scripts/mobile-ios-preview-record.test.cjs \
+                .github/scripts/test-delta.test.cjs .github/scripts/workflow-credentials.test.cjs
+              node scripts/release-smoke.ts
 
           - name: Rust crates
             run: |
