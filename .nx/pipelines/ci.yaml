@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://cloud.nx.app/nx-cloud/static/schemas/workflow.schema.json
+triggers:
+  pull-requests:
+    event: PR
+    branches: ['main']
+  pushes:
+    event: PUSH
+    branches: ['main']
+
+workflows:
+  main:
+    # Add more setup here (like Rust or Java) so workers get it too.
+    # Copied from the linux-large-js launch template.
+    # https://nx.dev/docs/kb/launch-templates
+    resource-class: 'docker_linux_amd64/large'
+    image: 'ubuntu24.04-node24.22-v2'
+    init-steps:
+      - name: Checkout
+        uses: 'nrwl/nx-cloud-workflows/v6.1/workflow-steps/checkout/main.yaml'
+      - name: Restore Node Modules Cache
+        uses: 'nrwl/nx-cloud-workflows/v6.1/workflow-steps/cache/main.yaml'
+        inputs:
+          key: 'package-lock.json|yarn.lock|pnpm-lock.yaml|patches/**|.yarn/patches/**'
+          paths: 'node_modules'
+          base-branch: 'main'
+      - name: Restore Browser Binary Cache
+        uses: 'nrwl/nx-cloud-workflows/v6.1/workflow-steps/cache/main.yaml'
+        inputs:
+          key: 'package-lock.json|yarn.lock|pnpm-lock.yaml|"browsers"'
+          paths: |
+            '../.cache/Cypress'
+          base-branch: 'main'
+      - name: Install Node
+        uses: 'nrwl/nx-cloud-workflows/v6.1/workflow-steps/install-node/main.yaml'
+      - name: Install Node Modules
+        uses: 'nrwl/nx-cloud-workflows/v6.1/workflow-steps/install-node-modules/main.yaml'
+      - name: Install Browsers (if needed)
+        uses: 'nrwl/nx-cloud-workflows/v6.1/workflow-steps/install-browsers/main.yaml'
+    # Tasks run on main plus 3 workers like this machine.
+    # Workers start with every run, so large runs finish sooner and runs usually use more credits.
+    # Remove workers to run on one machine.
+    # https://nx.dev/docs/reference/nx-cloud/ci-config#jobsjobworkers
+    workers: 3
+    steps:
+      - name: Run affected tasks
+        script: |
+          pnpm exec nx affected -t lint test build
